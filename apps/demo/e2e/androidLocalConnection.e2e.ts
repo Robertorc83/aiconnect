@@ -14,6 +14,7 @@
 
 import { devices, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { asVisitorBrowser, playFreeAnswers, SITE_KEY } from './playedGateway.ts';
 import { handOverOf, PlayedSquatter, PlayedTensorPassApp } from './playedTensorPassApp.ts';
 import type { PlayedOptions, PlayedRequest, RequestPlay } from './playedTensorPassApp.ts';
 
@@ -78,7 +79,7 @@ test('ChatGPT\'s row in the connect window opens the TensorPass app at once', as
 
 // Chrome's answer to its prompt, as `navigator.permissions.query({ name: 'loopback-network' })` gives it; the
 // test changes it with `window.playedLoopback.change(state)`, as the visitor does in the site's settings.
-async function playLoopbackAccess(page: Page, state: string): Promise<void> {
+async function playLoopbackAccess(page: Page, state: string) {
   await page.addInitScript((initial) => {
     const status = Object.assign(new EventTarget(), { state: initial });
     const change = (next: string) => {
@@ -90,19 +91,44 @@ async function playLoopbackAccess(page: Page, state: string): Promise<void> {
     navigator.permissions.query = (descriptor) => (descriptor.name as string) === 'loopback-network'
       ? Promise.resolve(status as unknown as PermissionStatus) : query(descriptor);
   }, state);
+  return (access: string) => page.evaluate((value) => {
+    (window as unknown as { playedLoopback: { change: (state: string) => void } }).playedLoopback.change(value);
+  }, access);
 }
+
+test('the free invitation shows Android permission help before a pick and updates it after Block', async ({
+  page, context,
+}) => {
+  await playFreeAnswers(context, { left: 0 });
+  await asVisitorBrowser(page);
+  const change = await playLoopbackAccess(page, 'prompt');
+  await page.goto(`${PAGE}&siteKey=${SITE_KEY}`);
+  await page.getByRole('textbox', { name: 'Ask a question' }).fill('A calm book');
+  await page.getByRole('button', { name: 'Send' }).click();
+  const invitation = page.locator('.aic-invite');
+  const row = invitation.getByRole('button', { name: 'Continue with ChatGPT' });
+  await expect(invitation.getByText(/tap Allow/)).toBeInViewport();
+  await change('denied');
+  const help = invitation.getByText(/Site controls, then Permissions/);
+  await expect(help).toBeInViewport();
+  await row.click();
+  await expect(help).toBeInViewport();
+  await expect(invitation.getByText(/tap Allow/)).toHaveCount(0);
+  await change('granted');
+  await expect(help).toHaveCount(0);
+  expect(await handOverAddress(page, () => row.click())).toMatch(/^intent:/);
+});
 
 test('after Block the row tells how to allow the site, and opens the app once it is allowed',
   async ({ page }) => {
-    await playLoopbackAccess(page, 'denied');
+    const change = await playLoopbackAccess(page, 'denied');
     await page.goto(PAGE);
     const row = page.getByRole('button', { name: 'Continue with ChatGPT' });
     await row.click();
     await expect(page.getByText('Allow this site to reach the TensorPass app')).toBeVisible();
     await expect(page.getByText('Site controls, then Permissions, and allow Apps on device', { exact: false }))
       .toBeVisible();
-    await page.evaluate(() => (window as unknown as { playedLoopback: { change: (state: string) => void } })
-      .playedLoopback.change('granted'));
+    await change('granted');
     await expect(page.getByText('Allow this site to reach the TensorPass app')).toHaveCount(0);
     expect(await handOverAddress(page, () => row.click())).toMatch(/^intent:/);
   });

@@ -103,6 +103,9 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   const [open, setOpen] = useState(false);
   const { step, link } = useWalletStep();
   const missing = state.status === 'noWallet';
+  // The last free answer can leave the bottom of the account list off screen. Show Android's permission
+  // instructions before the rows, so the visitor knows what to allow before opening the app.
+  const permissionHelp = missing && leads && client.walletRoute.kind === 'androidApp';
   const { first, more } = missing ? connectOptions(client.webAccounts)
     : walletOptions(client.webAccounts, client.walletOpensOnAccount);
   const pick = (option: ConnectOption) => {
@@ -120,6 +123,7 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
   return (
     <div className="aic-choices">
       {children}
+      {permissionHelp ? <AfterPick step={step} /> : null}
       <ul className="aic-choice-list">
         {[...first, ...(open ? more : [])].map((option) => {
           const tagged = missing && !option.account;
@@ -135,7 +139,7 @@ export function ConnectChoices({ children, leads = false }: ConnectChoicesProps)
           {webMessages.connect.more}
         </button>
       ) : null}
-      {missing && followed ? <AfterPick step={step} /> : null}
+      {missing && followed && !permissionHelp ? <AfterPick step={step} /> : null}
       <SignInNotes />
     </div>
   );
