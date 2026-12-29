@@ -116,3 +116,16 @@
 .aic-choice-after p {
   margin: 0;
 }
+
+.aic-android-help {
+  display: grid;
+  align-items: center;
+}
+
+.aic-android-help > * {
+  grid-area: 1 / 1;
+}
+
+.aic-android-help > [aria-hidden] {
+  visibility: hidden;
+}

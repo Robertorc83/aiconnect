@@ -96,28 +96,43 @@ async function playLoopbackAccess(page: Page, state: string) {
   }, access);
 }
 
-test('the free invitation shows Android permission help before a pick and updates it after Block', async ({
-  page, context,
-}) => {
-  await playFreeAnswers(context, { left: 0 });
-  await asVisitorBrowser(page);
-  const change = await playLoopbackAccess(page, 'prompt');
-  await page.goto(`${PAGE}&siteKey=${SITE_KEY}`);
-  await page.getByRole('textbox', { name: 'Ask a question' }).fill('A calm book');
-  await page.getByRole('button', { name: 'Send' }).click();
-  const invitation = page.locator('.aic-invite');
-  const row = invitation.getByRole('button', { name: 'Continue with ChatGPT' });
-  await expect(invitation.getByText(/tap Allow/)).toBeInViewport();
-  await change('denied');
-  const help = invitation.getByText(/Site controls, then Permissions/);
-  await expect(help).toBeInViewport();
-  await row.click();
-  await expect(help).toBeInViewport();
-  await expect(invitation.getByText(/tap Allow/)).toHaveCount(0);
-  await change('granted');
-  await expect(help).toHaveCount(0);
-  expect(await handOverAddress(page, () => row.click())).toMatch(/^intent:/);
-});
+for (const [width, height] of [[412, 839], [360, 740], [360, 640]]) {
+  for (const lang of ['en', 'fr', 'he', 'ar', 'zh']) {
+    for (const initial of ['denied', 'prompt']) {
+      test(`free invitation keeps help visible and ChatGPT still (${width}x${height}, ${lang}, ${initial})`, async ({
+        page, context,
+      }) => {
+        await page.setViewportSize({ width, height });
+        await playFreeAnswers(context, { left: 0 });
+        await asVisitorBrowser(page);
+        const change = await playLoopbackAccess(page, initial);
+        await page.goto(`${PAGE}&siteKey=${SITE_KEY}&lang=${lang}`);
+        await page.getByRole('textbox').first().fill('A calm book');
+        await page.locator('.aic-send').click();
+        const invitation = page.locator('.aic-invite');
+        const row = invitation.locator('[data-provider="chatgpt"]');
+        const help = invitation.getByRole('status');
+        await help.waitFor();
+        await page.getByRole('log').scrollIntoViewIfNeeded();
+        await invitation.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+        await expect(help).toBeInViewport({ ratio: 0.99 });
+        await expect(row).toBeInViewport({ ratio: 0.99 });
+        const before = await row.boundingBox();
+        await row.tap();
+        if (initial === 'prompt') {
+          await expect(help.locator('p')).toHaveCount(1);
+          await change('denied');
+        }
+        await expect(help.locator('p')).toHaveCount(2);
+        await expect(help).toBeInViewport({ ratio: 0.99 });
+        expect(await row.boundingBox()).toEqual(before);
+        await change('granted');
+        await expect(help).toHaveCount(0);
+        expect(await handOverAddress(page, () => row.click())).toMatch(/^intent:/);
+      });
+    }
+  }
+}
 
 test('after Block the row tells how to allow the site, and opens the app once it is allowed',
   async ({ page }) => {
